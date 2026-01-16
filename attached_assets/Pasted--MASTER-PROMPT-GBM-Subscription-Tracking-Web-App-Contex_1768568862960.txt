@@ -1,0 +1,169 @@
+
+MASTER PROMPT — GBM Subscription Tracking Web App
+
+Context & Goal
+Build a full‑stack web application to manage and track subscriptions for products purchased with GBM, segmented by client. The app must support subscription registration, an admin approval/validation workflow, and clear visibility of purchase and renewal dates. Include filters, metrics, and renewal reminders.
+
+Default Stack (if you propose an equivalent, briefly justify and proceed)
+- Backend: Node.js (Express)
+- Database: PostgreSQL (production) and SQLite (development)
+- ORM: Prisma or Sequelize (if you choose Python/Flask, then SQLAlchemy)
+- Frontend: React (Vite) + simple UI (Bootstrap/Tailwind)
+- Auth: JWT + secure session (httpOnly cookie)
+- Deployment: cloud environment with public URL (e.g., *.replit.dev)
+- Timezone: UTC‑6; date format: DD/MM/YYYY; language: English (en)
+- Currency: multi‑currency with default “USD” (configurable)
+
+Functional Roles in the App
+- Administrator:
+  - Create/edit clients.
+  - Approve/reject subscriptions submitted by clients.
+  - Cancel active subscriptions.
+  - Dashboard with metrics: active, upcoming renewals, expired, pending approval.
+  - Configure reminder rules (30/15/7 days before renewal).
+- Client:
+  - Register their own subscriptions in “Draft” and “PendingApproval” states.
+  - View list with status, product, purchase date, and renewal date.
+  - Edit own subscriptions while in “Draft” or “PendingApproval”.
+
+Subscription Lifecycle (states)
+Draft → PendingApproval → Active → (Expired | Canceled | Rejected)
+
+Business Rules & Validation
+- renewal_date ≥ purchase_date; both required.
+- Clients cannot activate subscriptions; only Admin approves (PendingApproval → Active).
+- If renewal_date passes while status = Active, auto‑change to Expired (daily job).
+- Canceled and Rejected cannot be edited except by Admin.
+- Required fields: client, product_name, purchase_date, renewal_date, term, status.
+
+Data Model (implement migrations via ORM)
+- users
+  - id (PK), name, email (unique), role (enum: Admin | Client), password_hash
+  - created_at, updated_at
+- clients
+  - id (PK), name (required), email (unique), segment (Enterprise | SMB | Individual optional)
+  - created_at, updated_at
+- subscriptions
+  - id (PK), client_id (FK→clients.id), product_name (required)
+  - purchase_date (date), renewal_date (date)
+  - term (enum: monthly | quarterly | yearly | custom)
+  - amount (decimal), currency (string; default “USD”)
+  - status (enum: Draft | PendingApproval | Active | Rejected | Expired | Canceled)
+  - notes (text, optional)
+  - created_by (FK→users.id), approved_by (FK→users.id, nullable), approved_at (datetime, nullable)
+  - created_at, updated_at
+- audit_logs
+  - id (PK), entity_type (“subscription”), entity_id
+  - action (created | updated | approved | rejected | status_changed)
+  - performed_by (FK→users.id), metadata (JSON), timestamp
+
+REST API (document with OpenAPI; deliver a Postman/Insomnia collection)
+- Auth
+  - POST /auth/login → returns JWT
+  - GET /me → profile & role
+- Clients (Admin only)
+  - GET /clients
+  - POST /clients
+  - PUT /clients/:id
+- Subscriptions
+  - GET /subscriptions → Admin: all; Client: own
+    - Filters: client_id, status, product_name, date_from, date_to
+  - POST /subscriptions → creates in Draft or PendingApproval
+  - PUT /subscriptions/:id → edit allowed based on role/state
+  - POST /subscriptions/:id/submit → Draft → PendingApproval (Client/Admin)
+  - POST /subscriptions/:id/approve → (Admin) PendingApproval → Active
+  - POST /subscriptions/:id/reject  → (Admin) → Rejected
+  - POST /subscriptions/:id/cancel  → (Admin) → Canceled
+  - GET /subscriptions/:id/audit → change history
+- Dashboard (Admin)
+  - GET /dashboard/metrics → KPIs: active, upcoming renewals (≤30 days), expired, pending approval
+
+Frontend (minimum views)
+- Login
+- Admin Dashboard:
+  - Metric cards: Upcoming renewals (≤30 days), Expired, Pending approval
+  - Subscription table with filters and actions (Approve/Reject/Cancel)
+  - Client management (CRUD)
+- Client Dashboard:
+  - Own subscriptions list with status, product, purchase date, renewal date
+  - “New subscription” form with validations and “Submit for approval” button
+- Subscription Detail:
+  - Full data, state timeline, and history (audit_logs)
+
+Scheduled Tasks & Reminders
+- Daily job (cron):
+  - Sends reminder notifications (simulated by email/log) to Client and Admin at 30/15/7 days before renewal_date
+  - Sets status to Expired if renewal_date passed and subscription is still Active
+- Provide structure to swap simulated notifications for a real provider (SMTP/external service) in a later phase
+
+Security (DevSecOps)
+- JWT with configurable rotation; httpOnly cookies for frontend session
+- Strict RBAC middleware (Admin/Client)
+- Input validation & sanitization; basic rate limiting
+- Protection against XSS, CSRF, SQL injection (use ORM/parameterized queries)
+- Secrets in environment variables (JWT_SECRET, DB_URL, SMTP creds)
+
+Quality, Testing & CI/CD
+- Linting + formatting (ESLint/Prettier)
+- Tests:
+  - Unit (date validations & state rules)
+  - API (key endpoints: approve/reject/cancel)
+  - E2E (login, create, submit for approval, approve, expiration job)
+- CI pipeline (build, lint, test) before deploy
+- Structured logging; error handling with clear codes/messages
+
+Mandatory Deliverables
+- Backend & frontend source code
+- Migrations and seeds (1 Admin, 2 Clients, 5 Subscriptions)
+- OpenAPI (swagger.yaml/json) + Postman/Insomnia collection
+- README with setup (dev/prod), env vars and commands (Run/Build)
+- Script/template for cron in deployment environment
+- Public demo URL accessible
+- Checklists: Security, Accessibility (WCAG), basic Performance
+
+Acceptance Criteria (QA)
+1) As a Client, I can create a subscription, see it in “PendingApproval,” and an Admin can approve it (moves to “Active”).
+2) The list/table clearly shows purchase and renewal dates; filters by status/dates/client work.
+3) Admin Dashboard shows metrics; “Upcoming renewals (≤30 days)” correctly lists subscriptions.
+4) The daily job triggers simulated reminders at 30/15/7 days and marks “Expired” when appropriate.
+5) The audit log records who approved/rejected and when, plus state changes.
+6) Security: routes protected by role; activation not allowed from Client; input validation and basic OWASP protections implemented.
+
+Technical Team Roles (include task planning & ownership)
+- Tech Lead / Architect:
+  - Define architecture, standards, ADRs, stack decisions; supervise security and CI/CD.
+- Backend Engineer (Node/Express):
+  - Implement API, business rules, migrations, cron jobs; endpoint documentation.
+- Frontend Engineer (React):
+  - Functional UI: login, dashboards, filters, detail; state management & auth.
+- UX/UI Designer:
+  - User flows, wireframes/mockups; style guide; accessibility.
+- QA Engineer:
+  - Test plan (unit, API, e2e), case matrices, basic automation.
+- DevOps/Sec Engineer:
+  - CI/CD, environment & secrets configuration; basic observability; OWASP review.
+
+RACI (summary)
+- Architecture: R Tech Lead | C Backend/DevOps
+- API & Business Rules: R Backend | A Tech Lead | C QA/Sec
+- Frontend & UX: R Frontend | C UX/UI | A Tech Lead
+- DB & Metrics: R Backend/DBA | C Tech Lead
+- Security: R DevOps/Sec | C Backend/Frontend
+- CI/CD & Deploy: R DevOps | C Tech Lead
+- Testing: R QA | C Backend/Frontend
+
+Implementation Notes
+- Use pagination on /subscriptions.
+- DB indexes: client_id, status, renewal_date.
+- Minimal i18n (English) and consistent date formatting in UI (DD/MM/YYYY).
+- Performance: avoid N+1 queries; use selective fetch/joins; simple cache if applicable.
+- Accessibility: contrast, labels, keyboard navigation, error feedback.
+
+Agent Final Actions
+- Generate connected repos (backend & frontend).
+- Implement migrations and seed data.
+- Produce OpenAPI docs + testing collections.
+- Deliver a clear README and a public demo URL.
+- Confirm (in build logs) the cron/job runs and show sample reminders.
+
+If parameters are missing (e.g., preferred currency), use the defaults above and proceed without asking for confirmation; add a “Configuration” section in the README so they can be changed later.
